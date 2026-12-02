@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RayCast Визуализация · Игра с MP3</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: black;
+            color: white;
+        }
+        #info {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(0,0,0,0.7);
+            padding: 10px 20px;
+            border-radius: 30px;
+            pointer-events: none;
+            z-index: 10;
+            border: 1px solid #00ffff55;
+            box-shadow: 0 0 20px rgba(0,255,255,0.3);
+            backdrop-filter: blur(5px);
+        }
+        #info h1 {
+            margin: 0;
+            font-size: 1.5rem;
+            letter-spacing: 2px;
+            color: #00ffff;
+            text-shadow: 0 0 10px #00ffff;
+        }
+        #info p {
+            margin: 5px 0 0;
+            font-size: 0.8rem;
+            opacity: 0.8;
+        }
+        #controls {
+            position: absolute;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0,0,0,0.6);
+            padding: 12px 25px;
+            border-radius: 50px;
+            backdrop-filter: blur(8px);
+            border: 1px solid #ffffff33;
+            display: flex;
+            gap: 30px;
+            z-index: 10;
+            pointer-events: none;
+            font-size: 0.9rem;
+            color: #ddd;
+        }
+        .key {
+            display: inline-block;
+            background: #222;
+            border: 1px solid #00ffff;
+            color: #00ffff;
+            padding: 2px 10px;
+            border-radius: 8px;
+            margin: 0 4px;
+            font-weight: bold;
+            box-shadow: 0 0 8px #00ffff55;
+        }
+        #audio-controls {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            display: flex;
+            gap: 10px;
+            z-index: 20;
+        }
+        .audio-btn {
+            background: rgba(0,0,0,0.7);
+            border: 1px solid #00ffff;
+            color: #00ffff;
+            padding: 10px 18px;
+            border-radius: 30px;
+            cursor: pointer;
+            font-weight: bold;
+            letter-spacing: 1px;
+            transition: all 0.2s;
+            backdrop-filter: blur(5px);
+        }
+        .audio-btn:hover {
+            background: #00ffff22;
+            box-shadow: 0 0 20px #00ffff;
+        }
+        .audio-btn.off {
+            border-color: #ff3366;
+            color: #ff3366;
+            box-shadow: 0 0 10px #ff336655;
+        }
+        #volume-slider {
+            position: absolute;
+            top: 70px;
+            right: 20px;
+            width: 140px;
+            z-index: 20;
+            accent-color: #00ffff;
+        }
+        #file-input {
+            position: absolute;
+            top: 115px;
+            right: 20px;
+            z-index: 20;
+            color: #00ffff;
+            background: rgba(0,0,0,0.7);
+            border: 1px solid #00ffff55;
+            padding: 8px 12px;
+            border-radius: 20px;
+            font-size: 0.8rem;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+    <div id="info">
+        <h1>⚡ RAYCAST ВИЗУАЛИЗАЦИЯ</h1>
+        <p>Луч выходит из центра · MP3 музыка с эффектами</p>
+    </div>
+    <div id="controls">
+        <span><span class="key">W</span> <span class="key">A</span> <span class="key">S</span> <span class="key">D</span> — двигать источник</span>
+        <span><span class="key">🖱️</span> — направление луча</span>
+    </div>
+
+    <!-- Three.js импорт -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.128.0/build/three.module.js"
+            }
+        }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'https://unpkg.com/three@0.128.0/examples/jsm/controls/OrbitControls.js';
+
+        // --- СЦЕНА ---
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x050510);
+        scene.fog = new THREE.FogExp2(0x050510, 0.002);
+
+        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.set(15, 12, 25);
+        camera.lookAt(0, 0, 0);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(window.devicePixelRatio);
+        document.body.appendChild(renderer.domElement);
+
+        const controls = new OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.05;
+        controls.target.set(0, 0, 0);
+        controls.maxPolarAngle = Math.PI / 2;
+
+        // --- ОСВЕЩЕНИЕ ---
+        const ambientLight = new THREE.AmbientLight(0x404060);
+        scene.add(ambientLight);
+        
+        const dirLight = new THREE.DirectionalLight(0xffffff, 0.6);
+        dirLight.position.set(10, 20, 5);
+        scene.add(dirLight);
+
+        // --- СЕТКА ---
+        const gridHelper = new THREE.GridHelper(40, 40, 0x00ffff, 0x336688);
+        gridHelper.position.y = -0.01;
+        scene.add(gridHelper);
+
+        // --- СТЕНЫ ---
+        function createWall(x, z, w, d, color, emissive = 0x222222) {
+            const geo = new THREE.BoxGeometry(w, 2, d);
+            const mat = new THREE.MeshStandardMaterial({ color, emissive, roughness: 0.3, metalness: 0.1 });
+            const wall = new THREE.Mesh(geo, mat);
+            wall.position.set(x, 1, z);
+            scene.add(wall);
+            return wall;
+        }
+
+        createWall(5, -4, 3, 1, 0xcc3366, 0x220011);
+        createWall(-4, 6, 1, 5, 0x33cc99, 0x002211);
+        createWall(-6, -3, 4, 1, 0x3366cc, 0x001122);
+        createWall(0, -7, 8, 1, 0xaa88ff, 0x110022);
+        createWall(7, 5, 1, 6, 0xffaa33, 0x221100);
+        createWall(-7, -7, 5, 1, 0xff44aa, 0x220011);
+        createWall(2, 7, 1, 4, 0x44ffaa, 0x002211);
+
+        // Декоративные сферы
+        const sphere1 = new THREE.Mesh(new THREE.SphereGeometry(0.8, 16, 16), 
+            new THREE.MeshStandardMaterial({ color: 0xffaa00, emissive: 0x331100 }));
+        sphere1.position.set(-3, 0.8, -4);
+        scene.add(sphere1);
+        
+        const sphere2 = new THREE.Mesh(new THREE.SphereGeometry(0.6, 16, 16), 
+            new THREE.MeshStandardMaterial({ color: 0x00aaff, emissive: 0x002244 }));
+        sphere2.position.set(8, 0.6, 2);
+        scene.add(sphere2);
+
+        // --- ИСТОЧНИК ЛУЧА ---
+        const sourceGroup = new THREE.Group();
+        const sourceSphere = new THREE.Mesh(
+            new THREE.SphereGeometry(0.7, 24, 24),
+            new THREE.MeshStandardMaterial({ color: 0xffff00, emissive: 0xffaa00, emissiveIntensity: 1.5 })
+        );
+        sourceGroup.add(sourceSphere);
+        
+        const ring = new THREE.Mesh(
+            new THREE.TorusGeometry(1.0, 0.05, 16, 32),
+            new THREE.MeshStandardMaterial({ color: 0xffff00, emissive: 0xffff00, emissiveIntensity: 0.8 })
+        );
+        ring.rotation.x = Math.PI / 2;
+        sourceGroup.add(ring);
+        
+        const cone = new THREE.Mesh(
+            new THREE.ConeGeometry(0.3, 0.8, 8),
+            new THREE.MeshStandardMaterial({ color: 0xffaa00, emissive: 0xff4400 })
+        );
+        sourceGroup.add(cone);
+        sourceGroup.userData.cone = cone;
+
+        sourceGroup.position.set(0, 0.8, 0);
+        scene.add(sourceGroup);
+
+        // --- ЛУЧ ---
+        const rayLineMaterial = new THREE.LineBasicMaterial({ color: 0xffaa00 });
+        const rayLineGeometry = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
+        const rayLine = new THREE.Line(rayLineGeometry, rayLineMaterial);
+        scene.add(rayLine);
+
+        const hitPointMesh = new THREE.Mesh(
+            new THREE.SphereGeometry(0.25, 8, 8),
+            new THREE.MeshStandardMaterial({ color: 0xff5500, emissive: 0xff4400, emissiveIntensity: 2 })
+        );
+        scene.add(hitPointMesh);
+        hitPointMesh.visible = false;
+
+        // --- Raycaster ---
+        const raycaster = new THREE.Raycaster();
+        const rayOrigin = new THREE.Vector3();
+        const rayDirection = new THREE.Vector3(1, 0, 0).normalize();
+
+        const objectsToIntersect = [];
+        function collectIntersectables() {
+            objectsToIntersect.length = 0;
+            scene.traverse(obj => {
+                if (obj.isMesh && obj !== sourceSphere && obj !== hitPointMesh && obj !== ring && obj !== cone) {
+                    if (obj.parent === sourceGroup) return;
+                    objectsToIntersect.push(obj);
+                }
+            });
+        }
+        collectIntersectables();
+
+        // --- КЛАВИШИ ---
+        const keys = { w: false, a: false, s: false, d: false };
+        window.addEventListener('keydown', (e) => {
+            const k = e.key.toLowerCase();
+            if (k === 'w' || k === 'ц') keys.w = true;
+            if (k === 'a' || k === 'ф') keys.a = true;
+            if (k === 's' || k === 'ы') keys.s = true;
+            if (k === 'd' || k === 'в') keys.d = true;
+        });
+        window.addEventListener('keyup', (e) => {
+            const k = e.key.toLowerCase();
+            if (k === 'w' || k === 'ц') keys.w = false;
+            if (k === 'a' || k === 'ф') keys.a = false;
+            if (k === 's' || k === 'ы') keys.s = false;
+            if (k === 'd' || k === 'в') keys.d = false;
+        });
+
+        // --- МЫШЬ ---
+        const mouse = new THREE.Vector2(0, 0);
+        window.addEventListener('mousemove', (event) => {
+            mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+            mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+        });
+
+        // ============================================================
+        // АНИМАЦИЯ
+        // ============================================================
+        const clock = new THREE.Clock();
+        let lastHitDistance = 50;
+
+        function animate() {
+            const delta = clock.getDelta();
+            const elapsed = performance.now() / 1000;
+
+            // Движение источника
+            const speed = 8 * delta;
+            if (keys.w) sourceGroup.position.z -= speed;
+            if (keys.s) sourceGroup.position.z += speed;
+            if (keys.a) sourceGroup.position.x -= speed;
+            if (keys.d) sourceGroup.position.x += speed;
+            sourceGroup.position.x = Math.max(-18, Math.min(18, sourceGroup.position.x));
+            sourceGroup.position.z = Math.max(-18, Math.min(18, sourceGroup.position.z));
+            sourceGroup.position.y = 0.8;
+
+            rayOrigin.copy(sourceGroup.position);
+
+            // Направление луча из мыши
+            const mouseRaycaster = new THREE.Raycaster();
+            mouseRaycaster.setFromCamera(mouse, camera);
+            const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.8);
+            const targetPoint = new THREE.Vector3();
+            if (mouseRaycaster.ray.intersectPlane(plane, targetPoint)) {
+                const dir = new THREE.Vector3().subVectors(targetPoint, sourceGroup.position);
+                if (dir.length() > 0.1) {
+                    rayDirection.copy(dir).normalize();
+                }
+            }
+
+            // Конус направления
+            const quaternion = new THREE.Quaternion().setFromUnitVectors(
+                new THREE.Vector3(0, 1, 0),
+                rayDirection.clone().normalize()
+            );
+            cone.quaternion.copy(quaternion);
+            cone.position.copy(rayDirection.clone().multiplyScalar(0.9));
+
+            // RAYCAST
+            raycaster.set(rayOrigin, rayDirection);
+            raycaster.far = 50;
+            const intersects = raycaster.intersectObjects(objectsToIntersect, false);
+
+            let hitPoint;
+            let hitDistance = raycaster.far;
+            if (intersects.length > 0) {
+                hitPoint = intersects[0].point;
+                hitDistance = intersects[0].distance;
+                hitPointMesh.position.copy(hitPoint);
+                hitPointMesh.visible = true;
+            } else {
+                hitPointMesh.visible = false;
+                hitPoint = rayOrigin.clone().add(rayDirection.clone().multiplyScalar(raycaster.far));
+            }
+            lastHitDistance = hitDistance;
+
+            // Линия луча
+            rayLine.geometry.dispose();
+            rayLine.geometry = new THREE.BufferGeometry().setFromPoints([rayOrigin.clone(), hitPoint.clone()]);
+            rayLine.material.color.setHex(intersects.length > 0 ? 0xffaa00 : 0xffffaa);
+
+            // Пульсация источника
+            const scale = 1 + Math.sin(elapsed * 8) * 0.1;
+            sourceSphere.scale.set(scale, scale, scale);
+            ring.rotation.z += delta * 2;
+            ring.rotation.x += delta * 0.5;
+
+            sphere1.rotation.y += delta * 0.5;
+            sphere2.rotation.x += delta * 0.8;
+
+            // === АУДИО-ЭФФЕКТЫ В РЕАЛЬНОМ ВРЕМЕНИ ===
+            if (audioInitialized && isAudioPlaying && audioCtx) {
+                const now = audioCtx.currentTime;
+                
+                // Чем ближе препятствие, тем больше приглушаем высокие частоты (эффект "за стеной")
+                // Дистанция 0..30 → частота среза 300..20000 Гц
+                const cutoff = THREE.MathUtils.clamp(300 + (hitDistance / 30) * 19700, 300, 20000);
+                filterNode.frequency.setTargetAtTime(cutoff, now, 0.15);
+                
+                // Лёгкая модуляция громкости от расстояния (пульсация)
+                const baseGain = parseFloat(volumeSlider.value);
+                const distFactor = 0.85 + 0.15 * Math.sin(elapsed * 3);
+                gainNode.gain.setTargetAtTime(baseGain * distFactor, now, 0.1);
+                
+                // Стерео-панорама по X-направлению луча (эффект направления)
+                const pan = THREE.MathUtils.clamp(rayDirection.x, -1, 1) * 0.7;
+                pannerNode.pan.setTargetAtTime(pan, now, 0.1);
+            }
+
+            controls.update();
+            renderer.render(scene, camera);
+            requestAnimationFrame(animate);
+        }
+
+        animate();
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+    </script>
+</body>
+</html>
